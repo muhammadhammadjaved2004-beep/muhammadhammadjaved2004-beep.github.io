@@ -229,17 +229,29 @@
   document.querySelectorAll(".media-slot[data-video]").forEach(function (slot) {
     var src = slot.getAttribute("data-video");
     var video = document.createElement("video");
+    /* iOS Safari needs these as ATTRIBUTES, not just JS properties,
+       or dynamically created videos refuse to autoplay and stay black */
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.setAttribute("loop", "");
     video.muted = true;
     video.loop = true;
     video.playsInline = true;
     video.preload = "metadata";
+    /* real first frame as poster so the card is never blank, even
+       when autoplay is blocked (e.g. Low Power Mode) */
+    video.poster = src.replace(/^media\//, "media/posters/").replace(/\.mp4$/, ".jpg");
     video.setAttribute("aria-label", slot.getAttribute("data-label") || "Work sample");
     var source = document.createElement("source");
     source.src = src;
     source.type = "video/mp4";
     video.appendChild(source);
 
-    video.addEventListener("loadeddata", function () {
+    var readied = false;
+    function ready() {
+      if (readied) return;
+      readied = true;
       slot.classList.add("has-media");
       /* sound toggle */
       var btn = document.createElement("button");
@@ -256,20 +268,25 @@
         if (!video.muted) { video.currentTime = 0; video.play().catch(function () {}); }
       });
       slot.appendChild(btn);
-      var vio = new IntersectionObserver(function (entries) {
-        entries.forEach(function (entry) {
-          if (entry.isIntersecting) { video.play().catch(function () {}); }
-          else { video.pause(); }
-        });
-      }, { threshold: 0.35 });
-      vio.observe(slot);
       setBodyHeight();
+    }
+    ["loadedmetadata", "loadeddata", "canplay", "playing"].forEach(function (ev) {
+      video.addEventListener(ev, ready);
     });
     /* if the file isn't there yet the designed poster simply stays */
     video.addEventListener("error", function () { video.remove(); });
     source.addEventListener("error", function () { video.remove(); });
 
     slot.insertBefore(video, slot.firstChild);
+    video.load();
+
+    var vio = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) { video.play().catch(function () {}); }
+        else if (!video.paused) { video.pause(); }
+      });
+    }, { threshold: 0.35 });
+    vio.observe(slot);
   });
 
   /* ---------- lens strip drag ---------- */
